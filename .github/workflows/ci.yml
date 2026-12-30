@@ -29,7 +29,7 @@ jobs:
           cp dist/linux-amd64.plugin $dir/steampipe-plugin-automatio.plugin
           cp config/automatio.spc ~/.steampipe/config/
           export AUTOMATIO_API_KEY=made-up
-          steampipe query "select distinct table_name from information_schema.columns where table_schema = 'automatio' order by 1" | tee tables.txt
+          steampipe query "select relname from pg_class where relkind = 'f' and relname like 'automatio_%' order by 1" | tee tables.txt
           test "$(grep -c automatio_ tables.txt)" = 3
           steampipe query "select title from automatio_search where query = 'x'" > out.txt 2>&1 || true
           cat out.txt

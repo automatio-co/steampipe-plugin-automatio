@@ -28,12 +28,19 @@ from
 where
   query = 'public libraries in Tallinn'
   and country = 'ee'
+  and rank <= 3
 order by
   rank;
 ```
 
 ```
-RESULT_PLACE
++------+-------------------------+-----------------------------------------------------+
+| rank | title                   | url                                                 |
++------+-------------------------+-----------------------------------------------------+
+| 1    | Tallinn Libraries       | https://www.tallinn.ee/en/kultuur/tallinn-libraries |
+| 2    | Tallinn Libraries       | https://tallinnaraamatukogud.ee/en/                 |
+| 3    | Tallinn Central Library | https://keskraamatukogu.ee/en/                      |
++------+-------------------------+-----------------------------------------------------+
 ```
 
 ## Documentation
