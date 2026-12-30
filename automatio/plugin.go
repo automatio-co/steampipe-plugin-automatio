@@ -16,9 +16,10 @@ func Plugin(ctx context.Context) *plugin.Plugin {
 		ConnectionConfigSchema: &plugin.ConnectionConfigSchema{
 			NewInstance: configInstance,
 		},
-		// A join can ask for many pages at once. Users can change this by its name in a .spc file.
+		// The API allows 60 calls a minute for a key. This allows 5 at once and then 54 a minute, so at most 59.
+		// Users can change it by its name in a .spc file.
 		RateLimiters: []*rate_limiter.Definition{
-			{Name: "automatio_api", MaxConcurrency: 5},
+			{Name: "automatio_api", FillRate: 0.9, BucketSize: 5, Scope: []string{"connection"}},
 		},
 		TableMap: map[string]*plugin.Table{
 			"automatio_page":   tablePage(),

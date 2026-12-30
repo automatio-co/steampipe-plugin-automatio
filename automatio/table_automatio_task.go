@@ -30,8 +30,11 @@ func tableTask() *plugin.Table {
 		Name:        "automatio_task",
 		Description: "Tasks given to the agent through the API, and their results.",
 		List: &plugin.ListConfig{
-			Hydrate:    listTask,
-			KeyColumns: []*plugin.KeyColumn{{Name: "created_at", Require: plugin.Optional, Operators: []string{">", ">="}}},
+			Hydrate: listTask,
+			KeyColumns: []*plugin.KeyColumn{
+				{Name: "id", Require: plugin.Optional},
+				{Name: "created_at", Require: plugin.Optional, Operators: []string{">", ">="}},
+			},
 		},
 		Columns: []*plugin.Column{
 			{Name: "id", Type: proto.ColumnType_STRING, Transform: transform.FromField("ID"), Description: "The id of the task."},
@@ -64,6 +67,12 @@ func listTask(ctx context.Context, d *plugin.QueryData, _ *plugin.HydrateData) (
 			}
 		}
 	}
+	// The API's answer for one task has no title and no dates, so one task is found in the list too.
+	// Only that row is passed on, so its result costs one call and not one for every task.
+	id := d.EqualsQualString("id")
+	if id != "" {
+		size = largestPage
+	}
 	for cursor := ""; ; {
 		tasks, next, err := c.tasks(ctx, size, cursor)
 		if err != nil {
@@ -74,8 +83,11 @@ func listTask(ctx context.Context, d *plugin.QueryData, _ *plugin.HydrateData) (
 			if found.CreatedAt.Before(oldest) {
 				return nil, nil
 			}
+			if id != "" && found.ID != id {
+				continue
+			}
 			d.StreamListItem(ctx, found)
-			if d.RowsRemaining(ctx) == 0 {
+			if id != "" || d.RowsRemaining(ctx) == 0 {
 				return nil, nil
 			}
 		}

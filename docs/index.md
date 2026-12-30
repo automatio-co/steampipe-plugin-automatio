@@ -87,6 +87,10 @@ A search and a read page spend credits of the key's owner, one call for each sea
 
 No table starts a task of the agent.
 
+### How fast a query runs
+
+The API allows 60 calls a minute for a key. The plugin makes 5 calls at once and then stays under that limit, so a query over 100 pages takes about 2 minutes. When the API still asks to wait, the plugin waits and tries the call up to 3 more times.
+
 ## Get involved
 
 - Open source: https://github.com/automatio-co/steampipe-plugin-automatio

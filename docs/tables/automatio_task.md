@@ -14,7 +14,7 @@ Each row is one task the API key can see. The table only reads: no query starts 
 **Important Notes**
 - The API key needs agent runs switched on.
 - A lower bound on `created_at` makes a query faster, because the newest tasks come first.
-- The column `result` makes one more call for each task, so leave it out when you do not need it.
+- The column `result` makes one more call for each task, so leave it out when you do not need it, or ask for one `id`.
 
 ## Examples
 
