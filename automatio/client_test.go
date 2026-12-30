@@ -8,13 +8,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fakeAPI(t *testing.T, handler http.HandlerFunc) *client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return &client{base: server.URL, key: "made-up", http: server.Client()}
+	return &client{base: server.URL, key: "made-up", http: server.Client(), pause: time.Millisecond}
 }
 
 func TestSearchSendsTheKeyAndNumbersTheResults(t *testing.T) {
@@ -71,11 +72,28 @@ func TestTasksFollowThePages(t *testing.T) {
 	}
 }
 
-func TestOnlyWaitingHelpsIsTriedAgain(t *testing.T) {
-	for status, want := range map[int]bool{401: false, 402: false, 429: true, 500: false, 503: true} {
-		if got := shouldRetry(context.Background(), nil, nil, &apiError{Status: status}); got != want {
-			t.Errorf("status %d: got %v", status, got)
+func TestOnlyWhatPassesIsTriedAgain(t *testing.T) {
+	for status, want := range map[int]int{401: 1, 402: 1, 429: 4, 500: 1, 503: 4} {
+		calls := 0
+		c := fakeAPI(t, func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.WriteHeader(status)
+		})
+		if err := c.call(context.Background(), "GET", "/me", nil, nil); err == nil || calls != want {
+			t.Errorf("status %d: %d calls, error %v", status, calls, err)
 		}
+	}
+}
+
+func TestALongWaitIsNotWaited(t *testing.T) {
+	calls := 0
+	c := fakeAPI(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	if err := c.call(context.Background(), "GET", "/me", nil, nil); err == nil || calls != 1 {
+		t.Errorf("%d calls, error %v", calls, err)
 	}
 }
 

@@ -13,6 +13,7 @@ Each row is one task the API key can see. The table only reads: no query starts 
 
 **Important Notes**
 - The API key needs agent runs switched on.
+- A lower bound on `created_at` makes a query faster, because the newest tasks come first.
 - The column `result` makes one more call for each task, so leave it out when you do not need it.
 
 ## Examples
@@ -101,6 +102,8 @@ select
   sum(credits_spent) as credits
 from
   automatio_task
+where
+  created_at >= now() - interval '30 days'
 group by
   day,
   model
@@ -116,6 +119,8 @@ select
   sum(credits_spent) as credits
 from
   automatio_task
+where
+  created_at >= datetime('now', '-30 days')
 group by
   day,
   model

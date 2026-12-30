@@ -29,7 +29,10 @@ func tableTask() *plugin.Table {
 	return &plugin.Table{
 		Name:        "automatio_task",
 		Description: "Tasks given to the agent through the API, and their results.",
-		List:        &plugin.ListConfig{Hydrate: listTask},
+		List: &plugin.ListConfig{
+			Hydrate:    listTask,
+			KeyColumns: []*plugin.KeyColumn{{Name: "created_at", Require: plugin.Optional, Operators: []string{">", ">="}}},
+		},
 		Columns: []*plugin.Column{
 			{Name: "id", Type: proto.ColumnType_STRING, Transform: transform.FromField("ID"), Description: "The id of the task."},
 			{Name: "title", Type: proto.ColumnType_STRING, Description: "The title of the task."},
@@ -52,6 +55,15 @@ func listTask(ctx context.Context, d *plugin.QueryData, _ *plugin.HydrateData) (
 	if limit := d.QueryContext.Limit; limit != nil && *limit > 0 && int(*limit) < size {
 		size = int(*limit)
 	}
+	// The newest tasks come first, so a lower bound on created_at ends the list early.
+	var oldest time.Time
+	if d.Quals["created_at"] != nil {
+		for _, qual := range d.Quals["created_at"].Quals {
+			if bound := qual.Value.GetTimestampValue().AsTime(); bound.After(oldest) {
+				oldest = bound
+			}
+		}
+	}
 	for cursor := ""; ; {
 		tasks, next, err := c.tasks(ctx, size, cursor)
 		if err != nil {
@@ -59,6 +71,9 @@ func listTask(ctx context.Context, d *plugin.QueryData, _ *plugin.HydrateData) (
 			return nil, err
 		}
 		for _, found := range tasks {
+			if found.CreatedAt.Before(oldest) {
+				return nil, nil
+			}
 			d.StreamListItem(ctx, found)
 			if d.RowsRemaining(ctx) == 0 {
 				return nil, nil

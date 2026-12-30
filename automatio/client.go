@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/turbot/steampipe-plugin-sdk/v6/plugin"
@@ -17,22 +18,28 @@ import (
 const (
 	baseURL = "https://automatio.ai/api/v1"
 	keysURL = "https://automatio.ai/integrations?tab=api-keys"
+
+	// Tries of one call after the first, and the longest wait between two of them.
+	retries     = 3
+	longestWait = 30 * time.Second
 )
 
 // apiError is an answer other than success. The API's message says what to do about it.
 type apiError struct {
 	Status  int
 	Message string
+	wait    time.Duration // what the API asked for with Retry-After
 }
 
 func (e *apiError) Error() string {
-	return fmt.Sprintf("automatio: %s (HTTP %d)", e.Message, e.Status)
+	return fmt.Sprintf("%s (HTTP %d)", e.Message, e.Status)
 }
 
 type client struct {
-	base string
-	key  string
-	http *http.Client
+	base  string
+	key   string
+	http  *http.Client
+	pause time.Duration // before the first repeat, doubled each time
 }
 
 func connect(d *plugin.QueryData) (*client, error) {
@@ -43,10 +50,43 @@ func connect(d *plugin.QueryData) (*client, error) {
 	if key == "" {
 		return nil, errors.New("api_key must be set in ~/.steampipe/config/automatio.spc or in the environment variable AUTOMATIO_API_KEY. Make a key at " + keysURL)
 	}
-	return &client{base: baseURL, key: key, http: &http.Client{Timeout: 2 * time.Minute}}, nil
+	return &client{base: baseURL, key: key, http: &http.Client{Timeout: 2 * time.Minute}, pause: time.Second}, nil
 }
 
+// call sends a request and tries it again when the API asks to wait or is out for a moment.
+// The plugin's own retry of the SDK stays off, so one query never multiplies the tries.
 func (c *client) call(ctx context.Context, method, path string, body, out interface{}) error {
+	for try := 0; ; try++ {
+		err := c.send(ctx, method, path, body, out)
+		var refused *apiError
+		if try == retries || !errors.As(err, &refused) || !refused.passes() {
+			return err
+		}
+		wait := refused.wait
+		if wait == 0 {
+			wait = c.pause << try
+		}
+		if wait > longestWait {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
+// passes says whether the same call may work a moment later.
+func (e *apiError) passes() bool {
+	switch e.Status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+func (c *client) send(ctx context.Context, method, path string, body, out interface{}) error {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -74,7 +114,8 @@ func (c *client) call(ctx context.Context, method, path string, body, out interf
 		return err
 	}
 	if response.StatusCode >= 300 {
-		return &apiError{Status: response.StatusCode, Message: message(raw)}
+		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+		return &apiError{Status: response.StatusCode, Message: message(raw), wait: time.Duration(seconds) * time.Second}
 	}
 	return json.Unmarshal(raw, out)
 }
@@ -97,17 +138,4 @@ func message(raw []byte) string {
 		}
 	}
 	return "the call was refused"
-}
-
-// Too many calls, or a short outage: the same call may work a moment later.
-func shouldRetry(_ context.Context, _ *plugin.QueryData, _ *plugin.HydrateData, err error) bool {
-	var refused *apiError
-	if !errors.As(err, &refused) {
-		return false
-	}
-	switch refused.Status {
-	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return true
-	}
-	return false
 }
