@@ -1,0 +1,37 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.26" }
+      - run: go mod tidy && git diff --stat && cp go.mod go.sum /tmp/
+      - uses: actions/upload-artifact@v4
+        with: { name: gomod, path: "/tmp/go.*" }
+      - run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build as the Hub does
+        run: |
+          for os in linux darwin; do for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath -o dist/$os-$arch.plugin .
+          done; done
+      - uses: actions/upload-artifact@v4
+        with: { name: plugin-linux-amd64, path: dist/linux-amd64.plugin }
+      - name: Ask through Steampipe with a made-up key
+        run: |
+          curl -fsSL https://steampipe.io/install/steampipe.sh | sudo sh
+          dir=~/.steampipe/plugins/hub.steampipe.io/plugins/automatio-co/automatio@latest
+          mkdir -p $dir ~/.steampipe/config
+          cp dist/linux-amd64.plugin $dir/steampipe-plugin-automatio.plugin
+          cp config/automatio.spc ~/.steampipe/config/
+          export AUTOMATIO_API_KEY=made-up
+          steampipe query "select table_name from information_schema.tables where table_schema = 'automatio' order by 1"
+          steampipe query "select title from automatio_search where query = 'x'" > out.txt 2>&1 || true
+          cat out.txt
+          grep -q "HTTP 401" out.txt
